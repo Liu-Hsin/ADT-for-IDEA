@@ -43,25 +43,29 @@ class AdtRestClient(private val dest: AdtDestination) {
             .header("Accept", "application/*")
 
     /**
-     * Fetch CSRF token by GET /sap/bc/adt/compatibility/graph with "x-csrf-token: fetch"
-     * (same endpoint abap-adt-api uses; /adt/csrf does not exist on most systems).
+     * Fetch CSRF token with "x-csrf-token: fetch" header.
+     * Preferred endpoint: GET /sap/bc/adt (root resource). Fallback:
+     * GET /sap/bc/adt/compatibility/graph (abap-adt-api's choice) for
+     * systems where the root doesn't respond to the fetch header.
      */
     @Synchronized
     private fun fetchCsrfToken(): String {
         csrfToken?.let { return it }
-        val req = newBuilder()
-            .uri(URI.create(base + "/compatibility/graph" + sapClientParam()))
-            .header("x-csrf-token", "fetch")
-            .GET()
-            .build()
-        val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
-        if (resp.statusCode() !in 200..299) {
-            throw AdtException("CSRF fetch failed: HTTP ${resp.statusCode()} — ${resp.body().take(200)}")
+        for (endpoint in listOf("/", "/compatibility/graph")) {
+            val req = newBuilder()
+                .uri(URI.create(base + endpoint + sapClientParam()))
+                .header("x-csrf-token", "fetch")
+                .GET()
+                .build()
+            val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
+            val token = resp.headers().firstValue("x-csrf-token").orElse(null)
+            if (resp.statusCode() in 200..299 && !token.isNullOrBlank() && token != "fetch") {
+                csrfToken = token
+                return token
+            }
+            // endpoint missing or no token — try the next one
         }
-        val token = resp.headers().firstValue("x-csrf-token").orElse(null)
-            ?: throw AdtException("CSRF fetch succeeded but no x-csrf-token header returned")
-        csrfToken = token
-        return token
+        throw AdtException("Could not fetch CSRF token from / or /compatibility/graph")
     }
 
     fun get(path: String): String {
