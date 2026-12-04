@@ -116,6 +116,17 @@ class AdtConfigurable : Configurable {
         return root
     }
 
+    /** Commit the currently edited detail into the list model. */
+    private fun commitDetail() {
+        val idx = destList.selectedIndex
+        if (idx < 0) return
+        val edited = detail.currentDestination() ?: return
+        if (detail.passwordChanged()) {
+            pendingPasswords[edited.name] = detail.passwordText()
+        }
+        listModel[idx] = edited
+    }
+
     override fun isModified(): Boolean = dirty
 
     override fun apply() {
