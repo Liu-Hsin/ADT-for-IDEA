@@ -21,7 +21,8 @@ class AdtRestClient(private val dest: AdtDestination) {
         .build()
 
     private fun authHeader(): String {
-        val creds = "${dest.user}:${dest.password}"
+        val pwd = com.adt4idea.config.AdtSettings.getPassword(dest.name)
+        val creds = "${dest.user}:$pwd"
         return "Basic " + Base64.getEncoder().encodeToString(creds.toByteArray())
     }
 

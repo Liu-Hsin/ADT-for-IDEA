@@ -49,14 +49,15 @@ class AdtConfigurable : Configurable {
         fun isModified(current: MutableList<AdtDestination>): Boolean {
             val d = current.firstOrNull() ?: return name.text.isNotBlank()
             return d.name != name.text || d.url != url.text || d.client != client.text ||
-                    d.user != user.text || d.password.isNotEmpty()
+                    d.user != user.text || password.password.isNotEmpty()
         }
 
         fun collect(): MutableList<AdtDestination> {
             val d = AdtDestination(
-                name = name.text, url = url.text, client = client.text,
-                user = user.text, password = password.password.fold("") { acc, c -> acc + c }
+                name = name.text, url = url.text, client = client.text, user = user.text
             )
+            // Password goes into PasswordSafe, never into the settings XML
+            AdtSettings.savePassword(d.name, password.password.fold("") { acc, c -> acc + c })
             return mutableListOf(d)
         }
     }
