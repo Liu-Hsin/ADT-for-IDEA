@@ -11,6 +11,9 @@
     <!-- Phase 2: <depends>com.intellij.platform.lsp</depends> -->
 
     <extensions defaultExtensionNs="com.intellij">
+        <!-- 应用级服务：目的地设置 -->
+        <applicationService serviceImplementation="com.adt4idea.config.AdtSettings"/>
+
         <!-- 配置页：ADT 目的地 -->
         <applicationConfigurable
                 parentId="tools"
