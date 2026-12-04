@@ -10,6 +10,11 @@ import java.util.Base64
 /**
  * Minimal ADT REST client (Phase 1).
  * Protocol reference: github.com/larshp/abap-adt-api (Apache-2.0), reimplemented in Kotlin.
+ *
+ * ADT protocol notes:
+ * - GET  : plain read
+ * - POST/PUT/DELETE: must carry header "x-csrf-token" obtained via
+ *   GET /sap/bc/adt/csrf with request header "x-csrf-token: fetch".
  */
 class AdtRestClient(private val dest: AdtDestination) {
 
@@ -17,7 +22,11 @@ class AdtRestClient(private val dest: AdtDestination) {
 
     private val http: HttpClient = HttpClient.newBuilder()
         .version(HttpClient.Version.HTTP_1_1)
+        .cookieHandler(java.net.CookieManager())   // keep SAP session cookies across calls
         .build()
+
+    @Volatile
+    private var csrfToken: String? = null
 
     private fun authHeader(): String {
         val pwd = com.adt4idea.config.AdtSettings.getPassword(dest.name)
@@ -28,11 +37,33 @@ class AdtRestClient(private val dest: AdtDestination) {
     private fun sapClientParam(): String =
         if (dest.client.isBlank()) "" else "?sap-client=${dest.client}"
 
-    fun get(path: String): String {
-        val req = HttpRequest.newBuilder()
-            .uri(URI.create(base + path + sapClientParam()))
+    private fun newBuilder(): HttpRequest.Builder =
+        HttpRequest.newBuilder()
             .header("Authorization", authHeader())
             .header("Accept", "application/*")
+
+    /** GET /sap/bc/adt/csrf with "x-csrf-token: fetch" → returns the token from response header. */
+    @Synchronized
+    private fun fetchCsrfToken(): String {
+        csrfToken?.let { return it }
+        val req = newBuilder()
+            .uri(URI.create(base + "/csrf" + sapClientParam()))
+            .header("x-csrf-token", "fetch")
+            .GET()
+            .build()
+        val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
+        if (resp.statusCode() !in 200..299) {
+            throw AdtException("CSRF fetch failed: HTTP ${resp.statusCode()} — ${resp.body().take(200)}")
+        }
+        val token = resp.headers().firstValue("x-csrf-token").orElse(null)
+            ?: throw AdtException("CSRF fetch succeeded but no x-csrf-token header returned")
+        csrfToken = token
+        return token
+    }
+
+    fun get(path: String): String {
+        val req = newBuilder()
+            .uri(URI.create(base + path + sapClientParam()))
             .GET()
             .build()
         val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
@@ -42,29 +73,33 @@ class AdtRestClient(private val dest: AdtDestination) {
         return resp.body()
     }
 
+    /** POST with automatic CSRF token (re-fetches once on 403 in case the session expired). */
+    fun post(path: String, query: String): String {
+        for (attempt in 1..2) {
+            val req = newBuilder()
+                .uri(URI.create(base + path + "?$query" + sapClientParam().replaceFirst("?", "&")))
+                .header("x-csrf-token", fetchCsrfToken())
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build()
+            val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
+            if (resp.statusCode() in 200..299) return resp.body()
+            if (resp.statusCode() == 403 && attempt == 1) { csrfToken = null; continue }   // token stale — refetch
+            throw AdtException("POST $path failed: HTTP ${resp.statusCode()} — ${resp.body().take(300)}")
+        }
+        throw AdtException("POST $path failed after CSRF retry")
+    }
+
     // ---- Phase 1 endpoints ----
 
     /** Capability discovery: GET /sap/bc/adt/discovery (Atom XML). */
     fun discovery(): String = get("/discovery")
 
-    /** Package node tree: POST /sap/bc/adt/repository/nodestructure (POST is required — GET returns 405). */
-    fun packageNodes(packageName: String = "\$TMP"): String {
-        val req = HttpRequest.newBuilder()
-            .uri(URI.create(
-                base + "/repository/nodestructure" +
-                        "?parent_type=DEVC/K&parent_name=" + java.net.URLEncoder.encode(packageName, "UTF-8") +
-                        "&withShortDescriptions=true" + sapClientParam().replaceFirst("?", "&")
-            ))
-            .header("Authorization", authHeader())
-            .header("Accept", "application/*")
-            .POST(HttpRequest.BodyPublishers.noBody())
-            .build()
-        val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
-        if (resp.statusCode() !in 200..299) {
-            throw AdtException("POST /repository/nodestructure failed: HTTP ${resp.statusCode()} — ${resp.body().take(300)}")
-        }
-        return resp.body()
-    }
+    /** Package node tree: POST /sap/bc/adt/repository/nodestructure (POST required, GET → 405). */
+    fun packageNodes(packageName: String = "\$TMP"): String =
+        post("/repository/nodestructure",
+            "parent_type=DEVC/K" +
+                    "&parent_name=" + java.net.URLEncoder.encode(packageName, "UTF-8") +
+                    "&withShortDescriptions=true")
 
     /** Fetch source of an object, e.g. /oo/classes/ZCL_FOO/source/main */
     fun source(objectPath: String): String = get(objectPath)
