@@ -57,7 +57,7 @@ class AdtRestClient(private val dest: AdtDestination) {
                 .header("x-csrf-token", "fetch")
                 .GET()
                 .build()
-            val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
+            val resp = sendWithRetry(req)
             val token = resp.headers().firstValue("x-csrf-token").orElse(null)
             if (resp.statusCode() in 200..299 && !token.isNullOrBlank() && token != "fetch") {
                 csrfToken = token
@@ -68,12 +68,30 @@ class AdtRestClient(private val dest: AdtDestination) {
         throw AdtException("Could not fetch CSRF token from / or /compatibility/graph")
     }
 
+    /** Send with retry on transient network errors (TLS handshake reset, connection reset). */
+    private fun sendWithRetry(req: HttpRequest, attempts: Int = 3): HttpResponse<String> {
+        var last: Exception? = null
+        for (i in 1..attempts) {
+            try {
+                return http.send(req, HttpResponse.BodyHandlers.ofString())
+            } catch (e: java.io.IOException) {
+                last = e
+                if (e !is java.net.SocketException &&
+                    e !is javax.net.ssl.SSLException &&
+                    e !is java.net.http.HttpTimeoutException
+                ) throw e   // non-transient — rethrow immediately
+                Thread.sleep(300L * i)   // brief backoff
+            }
+        }
+        throw last ?: IllegalStateException("unreachable")
+    }
+
     fun get(path: String): String {
         val req = newBuilder()
             .uri(URI.create(base + path + sapClientParam()))
             .GET()
             .build()
-        val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
+        val resp = sendWithRetry(req)
         if (resp.statusCode() !in 200..299) {
             throw AdtException("GET $path failed: HTTP ${resp.statusCode()} — ${resp.body().take(300)}")
         }
@@ -88,7 +106,7 @@ class AdtRestClient(private val dest: AdtDestination) {
                 .header("x-csrf-token", fetchCsrfToken())
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .build()
-            val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
+            val resp = sendWithRetry(req)
             if (resp.statusCode() in 200..299) return resp.body()
             if (resp.statusCode() == 403 && attempt == 1) { csrfToken = null; continue }   // token stale — refetch
             throw AdtException("POST $path failed: HTTP ${resp.statusCode()} — ${resp.body().take(300)}")
