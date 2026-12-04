@@ -209,7 +209,7 @@ class AdtConfigurable : Configurable {
         private val nameListeners = mutableListOf<() -> Unit>()
 
         fun addChangeListener(l: () -> Unit) { listeners.add(l) }
-        fun onNameChange(l: () -> Unit) { nameListeners.add(l) }
+        fun onNameChange(l: (String) -> Unit) { nameListeners.add(l) }
         fun focusName() { name.requestFocusInWindow() }
 
         val component: JComponent by lazy {
@@ -236,7 +236,7 @@ class AdtConfigurable : Configurable {
                     override fun changedUpdate(e: javax.swing.event.DocumentEvent) = l()
                 })
 
-            watch(name) { nameListeners.forEach { it() } }
+            watch(name) { nameListeners.forEach { it(name.text) } }
             watch(url) { listeners.forEach { it() } }
             watch(client) { listeners.forEach { it() } }
             watch(user) { listeners.forEach { it() } }
