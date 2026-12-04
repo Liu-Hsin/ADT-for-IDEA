@@ -119,7 +119,11 @@ class AdtConfigurable : Configurable {
     override fun isModified(): Boolean = dirty
 
     override fun apply() {
+        commitDetail()   // push current detail form into the list model first
+        // drop placeholder/empty entries (created via "+" but never filled in)
         val list = (0 until listModel.size).map { listModel[it] }
+            .filter { it.url.isNotBlank() }
+            .toMutableList()
         for (d in list) {
             try {
                 val uri = URI(d.url)
