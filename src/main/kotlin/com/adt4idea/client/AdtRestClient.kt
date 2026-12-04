@@ -42,12 +42,15 @@ class AdtRestClient(private val dest: AdtDestination) {
             .header("Authorization", authHeader())
             .header("Accept", "application/*")
 
-    /** GET /sap/bc/adt/csrf with "x-csrf-token: fetch" → returns the token from response header. */
+    /**
+     * Fetch CSRF token by GET /sap/bc/adt/compatibility/graph with "x-csrf-token: fetch"
+     * (same endpoint abap-adt-api uses; /adt/csrf does not exist on most systems).
+     */
     @Synchronized
     private fun fetchCsrfToken(): String {
         csrfToken?.let { return it }
         val req = newBuilder()
-            .uri(URI.create(base + "/csrf" + sapClientParam()))
+            .uri(URI.create(base + "/compatibility/graph" + sapClientParam()))
             .header("x-csrf-token", "fetch")
             .GET()
             .build()
