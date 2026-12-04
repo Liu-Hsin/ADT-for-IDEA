@@ -16,7 +16,7 @@ import java.util.Base64
  * - POST/PUT/DELETE: must carry header "x-csrf-token" obtained via
  *   GET /sap/bc/adt/csrf with request header "x-csrf-token: fetch".
  */
-class AdtRestClient(private val dest: AdtDestination) {
+class AdtRestClient(private val dest: AdtDestination, private val pwdOverride: String? = null) {
 
     private val base: String = dest.url.trimEnd('/') + "/sap/bc/adt"
 
@@ -29,7 +29,7 @@ class AdtRestClient(private val dest: AdtDestination) {
     private var csrfToken: String? = null
 
     private fun authHeader(): String {
-        val pwd = com.adt4idea.config.AdtSettings.getPassword(dest.name)
+        val pwd = pwdOverride ?: com.adt4idea.config.AdtSettings.getPassword(dest.name)
         val creds = "${dest.user}:$pwd"
         return "Basic " + Base64.getEncoder().encodeToString(creds.toByteArray())
     }
