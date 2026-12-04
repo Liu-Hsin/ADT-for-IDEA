@@ -19,3 +19,6 @@ Thumbs.db
 
 # Local secrets / destinations
 local.properties
+
+# Local Gradle distribution cache
+gradle-*.zip

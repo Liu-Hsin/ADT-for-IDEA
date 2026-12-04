@@ -1,7 +1,7 @@
 package com.adt4idea.config
 
 import com.intellij.openapi.components.*
-import com.intellij.util.xmlb.XmlSerializer
+import com.intellij.util.xmlb.XmlSerializerUtil
 
 data class AdtDestination(
     var name: String = "",

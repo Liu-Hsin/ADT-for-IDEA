@@ -55,7 +55,7 @@ class AdtConfigurable : Configurable {
         fun collect(): MutableList<AdtDestination> {
             val d = AdtDestination(
                 name = name.text, url = url.text, client = client.text,
-                user = user.text, password = password.fold("") { acc, c -> acc + c }
+                user = user.text, password = password.password.fold("") { acc, c -> acc + c }
             )
             return mutableListOf(d)
         }

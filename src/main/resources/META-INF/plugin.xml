@@ -8,7 +8,7 @@
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
-    <depends>com.intellij.platform.lsp</depends>
+    <!-- Phase 2: <depends>com.intellij.platform.lsp</depends> -->
 
     <extensions defaultExtensionNs="com.intellij">
         <!-- 配置页：ADT 目的地 -->

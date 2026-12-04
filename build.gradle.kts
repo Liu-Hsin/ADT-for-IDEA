@@ -15,6 +15,7 @@ kotlin {
 }
 
 repositories {
+    maven("https://mirrors.cloud.tencent.com/nexus/repository/maven-public/")  // 国内镜像加速
     mavenCentral()
     intellijPlatform {
         defaultRepositories()
@@ -27,7 +28,6 @@ dependencies {
             IntelliJPlatformType.IntellijIdeaCommunity,
             providers.gradleProperty("platformVersion").get()
         )
-        bundledPlugin("com.intellij.platform.lsp")   // IDEA 内置 LSP 支持
         pluginVerifier()
         testFramework(TestFrameworkType.Platform)
     }
