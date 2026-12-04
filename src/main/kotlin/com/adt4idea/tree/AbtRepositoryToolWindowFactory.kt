@@ -55,9 +55,13 @@ class AbtRepositoryToolWindowFactory : ToolWindowFactory {
             }
         }
 
+        val actionToolbar = ActionManager.getInstance()
+            .createActionToolbar("Adt4IdeaToolbar", DefaultActionGroup(refresh), true).apply {
+                targetComponent = toolWindow.component
+            }
+
         val toolbar = SimpleToolWindowPanel(true).apply {
-            setToolbar(ActionManager.getInstance()
-                .createActionToolbar("Adt4IdeaToolbar", DefaultActionGroup(refresh), true).component)
+            setToolbar(actionToolbar.component)
             setContent(JBScrollPane(tree))
         }
         toolWindow.component.add(toolbar)
