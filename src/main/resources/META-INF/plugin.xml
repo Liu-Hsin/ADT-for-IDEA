@@ -1,0 +1,27 @@
+<idea-plugin>
+    <id>com.github.adt4idea</id>
+    <name>ADT4IDEA</name>
+    <vendor>adt4idea</vendor>
+    <description><![CDATA[
+    ABAP Development Tools for IntelliJ IDEA — 将 SAP ADT (REST + Language Server) 能力带入 IDEA。
+    Phase 1: ADT REST 客户端 + ABAP 对象树浏览。
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.platform.lsp</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <!-- 配置页：ADT 目的地 -->
+        <applicationConfigurable
+                parentId="tools"
+                instance="com.adt4idea.config.AdtConfigurable"
+                id="com.adt4idea.config"
+                displayName="ABAP Destinations (ADT)"/>
+
+        <!-- ABAP 对象树工具窗口 -->
+        <toolWindow id="ABAP Repository"
+                    anchor="left"
+                    factoryClass="com.adt4idea.tree.AbtRepositoryToolWindowFactory"
+                    icon="AllIcons.Nodes.Package"/>
+    </extensions>
+</idea-plugin>

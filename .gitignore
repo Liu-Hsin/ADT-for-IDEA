@@ -1,0 +1,21 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# IntelliJ Platform Gradle Plugin sandbox
+build/ideaSandbox/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Local secrets / destinations
+local.properties
