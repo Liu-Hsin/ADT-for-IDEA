@@ -6,7 +6,6 @@ import com.intellij.openapi.ui.Messages
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
 import java.awt.Dimension
-import java.awt.FlowLayout
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.net.URI
@@ -30,64 +29,99 @@ class AdtConfigurable : Configurable {
     override fun getDisplayName() = "ABAP Destinations (ADT)"
 
     override fun createComponent(): JComponent {
-        // load
         listModel.clear()
         AdtSettings.instance.state.destinations.forEach { listModel.addElement(it) }
         dirty = false
 
-        // ---- left: list + add/delete ----
-        destList.selectionMode = ListSelectionModel.SINGLE_SELECTION
-        destList.visibleRowCount = 8
-        val listScroll = JScrollPane(destList).apply {
-            preferredSize = Dimension(180, 200)
-        }
-        val addBtn = JButton("+")
-        val delBtn = JButton("−")
-        val listBtns = JPanel(FlowLayout(FlowLayout.LEFT, 4, 4)).apply {
+        // ---- left: vertical toolbar + list (like Run/Debug config dialog) ----
+        val addBtn = JButton("+"); addBtn.toolTipText = "Add destination"
+        val delBtn = JButton("−"); delBtn.toolTipText = "Remove selected"
+        val toolbar = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
             add(addBtn); add(delBtn)
         }
+        destList.selectionMode = ListSelectionModel.SINGLE_SELECTION
+        destList.cellRenderer = object : DefaultListCellRenderer() {
+            override fun getListCellRendererComponent(
+                list: JList<*>, value: Any?, index: Int, selected: Boolean, focused: Boolean
+            ) = super.getListCellRendererComponent(list, value, index, selected, focused).apply {
+                text = (value as? AdtDestination)?.name?.ifBlank { "<unnamed>" } ?: ""
+            }
+        }
+        val listScroll = JScrollPane(destList).apply { preferredSize = Dimension(200, 220) }
         val leftPanel = JPanel(BorderLayout(0, 4)).apply {
-            add(JLabel("Destinations"), BorderLayout.NORTH)
+            add(toolbar, BorderLayout.NORTH)
             add(listScroll, BorderLayout.CENTER)
-            add(listBtns, BorderLayout.SOUTH)
         }
 
-        // ---- right: detail + test button ----
+        // ---- right: detail (name first) + test ----
+        val testBtn = JButton("Test Connection")
         val rightPanel = JPanel(BorderLayout(0, 8)).apply {
             add(detail.component, BorderLayout.CENTER)
+            add(testBtn, BorderLayout.SOUTH)
         }
 
-        // ---- root ----
         val root = JPanel(BorderLayout(12, 0)).apply {
             border = JBUI.Borders.empty(8)
             add(leftPanel, BorderLayout.WEST)
             add(rightPanel, BorderLayout.CENTER)
         }
 
-        // ---- wiring ----
-        destList.addListSelectionListener { ev ->
-            if (!ev.valueIsAdjusting) detail.load(destList.selectedValue ?: return@addListSelectionListener,
-                AdtSettings.getPassword(destList.selectedValue?.name ?: "").isNotEmpty())
+        // ---- behavior ----
+        var loadedIdx = -1
+
+        /** Save form into the model entry currently loaded. */
+        fun commitDetail() {
+            val idx = loadedIdx
+            if (idx < 0 || idx >= listModel.size) return
+            val edited = detail.currentDestination() ?: return
+            if (detail.passwordChanged()) pendingPasswords[edited.name] = detail.passwordText()
+            listModel[idx] = edited
         }
+
+        fun loadDetail(idx: Int) {
+            if (idx < 0 || idx >= listModel.size) { detail.clear(); loadedIdx = -1; return }
+            val d = listModel[idx]
+            detail.load(d, AdtSettings.getPassword(d.name).isNotEmpty())
+            loadedIdx = idx
+        }
+
+        destList.addListSelectionListener { ev ->
+            if (!ev.valueIsAdjusting) {
+                commitDetail()                      // save what was on screen
+                loadDetail(destList.selectedIndex)  // show the new one
+            }
+        }
+
+        // name field drives the list display live
+        detail.onNameChange { newName ->
+            val idx = loadedIdx
+            if (idx in 0 until listModel.size) {
+                listModel[idx] = listModel[idx].copy(name = newName.trim())
+            }
+        }
+
         addBtn.addActionListener {
-            val d = AdtDestination(name = "destination${listModel.size + 1}")
-            listModel.addElement(d)
-            destList.selectedIndex = listModel.size - 1
+            commitDetail()
+            listModel.addElement(AdtDestination())   // blank entry; the name is user's job
+            val idx = listModel.size - 1
+            destList.selectedIndex = idx
+            loadDetail(idx)
+            detail.focusName()
             markDirty()
         }
         delBtn.addActionListener {
             val idx = destList.selectedIndex
             if (idx >= 0) {
-                val removed = listModel.remove(idx)
-                pendingPasswords.remove(removed.name)
+                pendingPasswords.remove(listModel[idx].name)
+                listModel.remove(idx)
+                loadedIdx = -1
                 markDirty()
             }
         }
         detail.addChangeListener { markDirty() }
 
-        val testBtn = JButton("Test Connection")
         testBtn.addActionListener {
-            // test current detail without saving
             val d = detail.currentDestination() ?: run {
                 Messages.showWarningDialog(root, "Name/URL 不能为空，无法测试。", "ADT4IDEA")
                 return@addActionListener
@@ -110,28 +144,23 @@ class AdtConfigurable : Configurable {
                 }
             }.start()
         }
-        rightPanel.add(testBtn, BorderLayout.SOUTH)
 
         if (listModel.isEmpty) detail.clear() else destList.selectedIndex = 0
         return root
     }
 
-    /** Commit the currently edited detail into the list model. */
-    private fun commitDetail() {
-        val idx = destList.selectedIndex
-        if (idx < 0) return
-        val edited = detail.currentDestination() ?: return
-        if (detail.passwordChanged()) {
-            pendingPasswords[edited.name] = detail.passwordText()
-        }
-        listModel[idx] = edited
-    }
-
     override fun isModified(): Boolean = dirty
 
     override fun apply() {
-        commitDetail()   // push current detail form into the list model first
-        // drop placeholder/empty entries (created via "+" but never filled in)
+        // commit what's on screen, then drop never-filled entries
+        val selected = destList.selectedIndex
+        if (selected >= 0) {
+            val edited = detail.currentDestination()
+            if (edited != null) {
+                if (detail.passwordChanged()) pendingPasswords[edited.name] = detail.passwordText()
+                listModel[selected] = edited
+            }
+        }
         val list = (0 until listModel.size).map { listModel[it] }
             .filter { it.url.isNotBlank() }
             .toMutableList()
@@ -151,13 +180,11 @@ class AdtConfigurable : Configurable {
                 return
             }
         }
-        AdtSettings.instance.state.destinations = list.toMutableList()
-        if (AdtSettings.instance.state.destinations.isNotEmpty() &&
-            AdtSettings.instance.state.activeDestination !in list.map { it.name }
-        ) {
+        AdtSettings.instance.state.destinations = list
+        if (list.isNotEmpty() && AdtSettings.instance.state.activeDestination !in list.map { it.name }) {
             AdtSettings.instance.state.activeDestination = list.first().name
         }
-        pendingPasswords.forEach { (name, pwd) -> AdtSettings.savePassword(name, pwd) }
+        pendingPasswords.forEach { (name, pwd) -> if (name.isNotBlank()) AdtSettings.savePassword(name, pwd) }
         pendingPasswords.clear()
         dirty = false
         log.info("Saved ${list.size} ADT destination(s): ${list.map { it.name }}")
@@ -171,7 +198,7 @@ class AdtConfigurable : Configurable {
         if (listModel.isEmpty) detail.clear() else destList.selectedIndex = 0
     }
 
-    /** Detail form for the selected destination. */
+    /** Detail form: name first (user-defined), like the Run/Debug configuration dialog. */
     class DetailPanel {
         val name = JTextField(22)
         val url = JTextField(30)
@@ -179,8 +206,11 @@ class AdtConfigurable : Configurable {
         val user = JTextField(20)
         val password = JPasswordField(20)
         private val listeners = mutableListOf<() -> Unit>()
+        private val nameListeners = mutableListOf<() -> Unit>()
 
         fun addChangeListener(l: () -> Unit) { listeners.add(l) }
+        fun onNameChange(l: () -> Unit) { nameListeners.add(l) }
+        fun focusName() { name.requestFocusInWindow() }
 
         val component: JComponent by lazy {
             val g = JPanel(GridBagLayout())
@@ -193,18 +223,24 @@ class AdtConfigurable : Configurable {
                 c.gridx = 1; c.weightx = 1.0; c.fill = GridBagConstraints.HORIZONTAL
                 g.add(comp, c)
             }
-            row(0, "Name:", name)
+            row(0, "名称(N):", name)
             row(1, "URL (e.g. https://host:8000):", url)
             row(2, "Client:", client)
             row(3, "User:", user)
             row(4, "Password:", password)
-            // any edit marks the page dirty
-            fun watch(comp: JTextField) = comp.document.addDocumentListener(object : javax.swing.event.DocumentListener {
-                override fun insertUpdate(e: javax.swing.event.DocumentEvent) = listeners.forEach { it() }
-                override fun removeUpdate(e: javax.swing.event.DocumentEvent) = listeners.forEach { it() }
-                override fun changedUpdate(e: javax.swing.event.DocumentEvent) = listeners.forEach { it() }
-            })
-            watch(name); watch(url); watch(client); watch(user); watch(password)
+
+            fun watch(comp: JTextField, l: () -> Unit) =
+                comp.document.addDocumentListener(object : javax.swing.event.DocumentListener {
+                    override fun insertUpdate(e: javax.swing.event.DocumentEvent) = l()
+                    override fun removeUpdate(e: javax.swing.event.DocumentEvent) = l()
+                    override fun changedUpdate(e: javax.swing.event.DocumentEvent) = l()
+                })
+
+            watch(name) { nameListeners.forEach { it() } }
+            watch(url) { listeners.forEach { it() } }
+            watch(client) { listeners.forEach { it() } }
+            watch(user) { listeners.forEach { it() } }
+            watch(password) { listeners.forEach { it() } }
             g
         }
 
