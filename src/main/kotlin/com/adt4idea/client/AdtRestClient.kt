@@ -17,7 +17,6 @@ class AdtRestClient(private val dest: AdtDestination) {
 
     private val http: HttpClient = HttpClient.newBuilder()
         .version(HttpClient.Version.HTTP_1_1)
-        .authenticator(null)
         .build()
 
     private fun authHeader(): String {
