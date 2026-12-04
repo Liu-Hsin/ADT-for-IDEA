@@ -6,6 +6,7 @@ import com.intellij.openapi.ui.Messages
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
 import java.awt.Dimension
+import java.awt.FlowLayout
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.net.URI
@@ -26,11 +27,15 @@ class AdtConfigurable : Configurable {
     private var dirty = false
     private fun markDirty() { dirty = true }
 
+    /** Destination name chosen as default (used by the repository panel). */
+    private var pendingDefault: String? = null
+
     override fun getDisplayName() = "ABAP Destinations (ADT)"
 
     override fun createComponent(): JComponent {
         listModel.clear()
         AdtSettings.instance.state.destinations.forEach { listModel.addElement(it) }
+        pendingDefault = AdtSettings.instance.state.activeDestination.ifBlank { null }
         dirty = false
 
         // ---- left: vertical toolbar + list (like Run/Debug config dialog) ----
@@ -45,7 +50,9 @@ class AdtConfigurable : Configurable {
             override fun getListCellRendererComponent(
                 list: JList<*>, value: Any?, index: Int, selected: Boolean, focused: Boolean
             ) = super.getListCellRendererComponent(list, value, index, selected, focused).apply {
-                text = (value as? AdtDestination)?.name?.ifBlank { "<unnamed>" } ?: ""
+                val d = value as? AdtDestination
+                val marker = if (d?.name != null && d.name == pendingDefault) " ★" else ""
+                text = (d?.name?.ifBlank { "<unnamed>" } ?: "") + marker
             }
         }
         val listScroll = JScrollPane(destList).apply { preferredSize = Dimension(200, 220) }
@@ -54,11 +61,15 @@ class AdtConfigurable : Configurable {
             add(listScroll, BorderLayout.CENTER)
         }
 
-        // ---- right: detail (name first) + test ----
+        // ---- right: detail (name first) + test + set default ----
         val testBtn = JButton("Test Connection")
+        val defaultBtn = JButton("Set as Default")
+        val btnRow = JPanel(FlowLayout(FlowLayout.LEFT, 8, 4)).apply {
+            add(testBtn); add(defaultBtn)
+        }
         val rightPanel = JPanel(BorderLayout(0, 8)).apply {
             add(detail.component, BorderLayout.CENTER)
-            add(testBtn, BorderLayout.SOUTH)
+            add(btnRow, BorderLayout.SOUTH)
         }
 
         val root = JPanel(BorderLayout(12, 0)).apply {
@@ -82,7 +93,8 @@ class AdtConfigurable : Configurable {
         fun loadDetail(idx: Int) {
             if (idx < 0 || idx >= listModel.size) { detail.clear(); loadedIdx = -1; return }
             val d = listModel[idx]
-            detail.load(d, AdtSettings.getPassword(d.name).isNotEmpty())
+            val pwdKnown = AdtSettings.getPassword(d.name).isNotEmpty() || pendingPasswords.containsKey(d.name)
+            detail.load(d, pwdKnown)
             loadedIdx = idx
         }
 
@@ -121,26 +133,46 @@ class AdtConfigurable : Configurable {
         }
         detail.addChangeListener { markDirty() }
 
+        defaultBtn.addActionListener {
+            val d = detail.currentDestination()
+            if (d == null) {
+                Messages.showWarningDialog(root, "请先填写名称再设为默认。", "ADT4IDEA")
+                return@addActionListener
+            }
+            pendingDefault = d.name
+            markDirty()
+            destList.repaint()
+        }
+
         testBtn.addActionListener {
             val d = detail.currentDestination() ?: run {
                 Messages.showWarningDialog(root, "Name/URL 不能为空，无法测试。", "ADT4IDEA")
                 return@addActionListener
             }
-            val pwd = detail.passwordText().ifEmpty { pendingPasswords[d.name] ?: AdtSettings.getPassword(d.name) }
+            val pwd = detail.effectivePassword().ifEmpty { pendingPasswords[d.name] ?: AdtSettings.getPassword(d.name) }
             testBtn.isEnabled = false
             testBtn.text = "Testing..."
             Thread {
                 val result = try {
                     val client = com.adt4idea.client.AdtRestClient(d, pwdOverride = pwd)
                     val xml = client.discovery()
-                    "✅ Connection OK — discovery returned ${xml.length} bytes"
-                } catch (ex: Exception) {
-                    "❌ ${ex.message ?: ex.toString()}"
+                    "✅ 连接成功 — discovery 返回 ${xml.length} 字节"
+                } catch (ex: Throwable) {
+                    // strip HTML markup from error bodies (SAP logon pages etc.) and keep it short
+                    val raw = (ex.message ?: ex.toString())
+                        .replace(Regex("<[^>]*>"), " ")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                        .take(180)
+                    "❌ 连接失败 — ${ex.javaClass.simpleName}: $raw"
                 }
+                val log = com.intellij.openapi.diagnostic.Logger.getInstance("ADT4IDEA")
+                log.info("Test Connection [${d.name}] → $result")
                 SwingUtilities.invokeLater {
                     testBtn.isEnabled = true
                     testBtn.text = "Test Connection"
-                    Messages.showInfoMessage(root, result, "ADT4IDEA — Test: ${d.name}")
+                    val body = result.ifBlank { "(empty result — see idea.log)" }
+                    Messages.showInfoMessage(root, body, "ADT4IDEA — Test: ${d.name}")
                 }
             }.start()
         }
@@ -181,9 +213,9 @@ class AdtConfigurable : Configurable {
             }
         }
         AdtSettings.instance.state.destinations = list
-        if (list.isNotEmpty() && AdtSettings.instance.state.activeDestination !in list.map { it.name }) {
-            AdtSettings.instance.state.activeDestination = list.first().name
-        }
+        val def = pendingDefault?.takeIf { it in list.map { dd -> dd.name } }
+            ?: list.firstOrNull()?.name ?: ""
+        AdtSettings.instance.state.activeDestination = def
         pendingPasswords.forEach { (name, pwd) -> if (name.isNotBlank()) AdtSettings.savePassword(name, pwd) }
         pendingPasswords.clear()
         dirty = false
@@ -193,6 +225,7 @@ class AdtConfigurable : Configurable {
     override fun reset() {
         listModel.clear()
         AdtSettings.instance.state.destinations.forEach { listModel.addElement(it) }
+        pendingDefault = AdtSettings.instance.state.activeDestination.ifBlank { null }
         pendingPasswords.clear()
         dirty = false
         if (listModel.isEmpty) detail.clear() else destList.selectedIndex = 0
@@ -200,6 +233,11 @@ class AdtConfigurable : Configurable {
 
     /** Detail form: name first (user-defined), like the Run/Debug configuration dialog. */
     class DetailPanel {
+        companion object {
+            /** Placeholder shown when a password exists in PasswordSafe but is not echoed. */
+            const val PWD_PLACEHOLDER = "        (stored)"
+        }
+
         val name = JTextField(22)
         val url = JTextField(30)
         val client = JTextField(6)
@@ -207,6 +245,12 @@ class AdtConfigurable : Configurable {
         val password = JPasswordField(20)
         private val listeners = mutableListOf<() -> Unit>()
         private val nameListeners = mutableListOf<(String) -> Unit>()
+
+        /** True when the form currently shows the "(stored)" placeholder, not a typed password. */
+        private var pwdPlaceholder = false
+
+        /** Suppresses listener callbacks while the form is being filled programmatically. */
+        private var silent = false
 
         fun addChangeListener(l: () -> Unit) { listeners.add(l) }
         fun onNameChange(l: (String) -> Unit) { nameListeners.add(l) }
@@ -231,9 +275,10 @@ class AdtConfigurable : Configurable {
 
             fun watch(comp: JTextField, l: () -> Unit) =
                 comp.document.addDocumentListener(object : javax.swing.event.DocumentListener {
-                    override fun insertUpdate(e: javax.swing.event.DocumentEvent) = l()
-                    override fun removeUpdate(e: javax.swing.event.DocumentEvent) = l()
-                    override fun changedUpdate(e: javax.swing.event.DocumentEvent) = l()
+                    private fun fire() { if (!silent) l() }
+                    override fun insertUpdate(e: javax.swing.event.DocumentEvent) = fire()
+                    override fun removeUpdate(e: javax.swing.event.DocumentEvent) = fire()
+                    override fun changedUpdate(e: javax.swing.event.DocumentEvent) = fire()
                 })
 
             watch(name) { nameListeners.forEach { it(name.text) } }
@@ -245,16 +290,45 @@ class AdtConfigurable : Configurable {
         }
 
         fun load(d: AdtDestination, pwdPresent: Boolean) {
-            name.text = d.name
-            url.text = d.url
-            client.text = d.client
-            user.text = d.user
-            password.text = if (pwdPresent) "        (stored)" else ""
+            silent = true
+            try {
+                name.text = d.name
+                url.text = d.url
+                client.text = d.client
+                user.text = d.user
+                password.text = if (pwdPresent) PWD_PLACEHOLDER else ""
+                pwdPlaceholder = pwdPresent
+            } finally {
+                silent = false
+            }
         }
 
-        fun clear() { name.text = ""; url.text = ""; client.text = ""; user.text = ""; password.text = "" }
+        fun clear() {
+            silent = true
+            try {
+                name.text = ""; url.text = ""; client.text = ""; user.text = ""; password.text = ""
+                pwdPlaceholder = false
+            } finally {
+                silent = false
+            }
+        }
 
-        fun passwordChanged(): Boolean = password.password.isNotEmpty()
+        /** True only when the user actually typed a new password (placeholder doesn't count). */
+        fun passwordChanged(): Boolean {
+            val t = passwordText()
+            if (t.isEmpty()) return false
+            return !(pwdPlaceholder && t == PWD_PLACEHOLDER)
+        }
+
+        /**
+         * Password the user actually meant:
+         * typed text if any; empty string when the field only shows the "(stored)" placeholder
+         * (callers should then fall back to PasswordSafe / pendingPasswords).
+         */
+        fun effectivePassword(): String {
+            val t = passwordText()
+            return if (pwdPlaceholder && t == PWD_PLACEHOLDER) "" else t
+        }
 
         fun passwordText(): String = password.password.fold("") { acc, c -> acc + c }
 

@@ -56,21 +56,26 @@ class AdtRestClient(private val dest: AdtDestination, private val pwdOverride: S
     @Synchronized
     private fun fetchCsrfToken(): String {
         csrfToken?.let { return it }
+        val attempts = mutableListOf<String>()
         for (endpoint in listOf("/", "/compatibility/graph")) {
             val req = newBuilder()
                 .uri(URI.create(base + endpoint + sapClientParam()))
                 .header("x-csrf-token", "fetch")
                 .GET()
                 .build()
-            val resp = sendWithRetry(req)
-            val token = resp.headers().firstValue("x-csrf-token").orElse(null)
-            if (resp.statusCode() in 200..299 && !token.isNullOrBlank() && token != "fetch") {
-                csrfToken = token
-                return token
+            try {
+                val resp = sendWithRetry(req)
+                val token = resp.headers().firstValue("x-csrf-token").orElse(null)
+                if (resp.statusCode() in 200..299 && !token.isNullOrBlank() && token != "fetch") {
+                    csrfToken = token
+                    return token
+                }
+                attempts.add("$endpoint → HTTP ${resp.statusCode()}, token=${token ?: "<absent>"}")
+            } catch (e: java.io.IOException) {
+                attempts.add("$endpoint → IO error: ${e.message ?: e.javaClass.simpleName}")
             }
-            // endpoint missing or no token — try the next one
         }
-        throw AdtException("Could not fetch CSRF token from / or /compatibility/graph")
+        throw AdtException("Could not fetch CSRF token. Attempts: " + attempts.joinToString("; "))
     }
 
     /** Send with retry on transient network errors (TLS handshake reset, connection reset). */
