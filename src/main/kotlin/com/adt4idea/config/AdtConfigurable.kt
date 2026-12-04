@@ -206,7 +206,7 @@ class AdtConfigurable : Configurable {
         val user = JTextField(20)
         val password = JPasswordField(20)
         private val listeners = mutableListOf<() -> Unit>()
-        private val nameListeners = mutableListOf<() -> Unit>()
+        private val nameListeners = mutableListOf<(String) -> Unit>()
 
         fun addChangeListener(l: () -> Unit) { listeners.add(l) }
         fun onNameChange(l: (String) -> Unit) { nameListeners.add(l) }
