@@ -121,7 +121,17 @@ class AdtConfigurable : Configurable {
     override fun apply() {
         val list = (0 until listModel.size).map { listModel[it] }
         for (d in list) {
-            try { URI(d.url) } catch (e: URISyntaxException) {
+            try {
+                val uri = URI(d.url)
+                if (uri.scheme !in listOf("http", "https")) {
+                    Messages.showWarningDialog(
+                        detail.component,
+                        "URL 需要以 http:// 或 https:// 开头（${d.name}）。\n当前值：${d.url}",
+                        "ADT4IDEA"
+                    )
+                    return
+                }
+            } catch (e: URISyntaxException) {
                 Messages.showWarningDialog(detail.component, "URL 无效（${d.name}）：${e.message}", "ADT4IDEA")
                 return
             }

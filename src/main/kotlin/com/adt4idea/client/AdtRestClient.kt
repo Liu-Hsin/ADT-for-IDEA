@@ -18,7 +18,12 @@ import java.util.Base64
  */
 class AdtRestClient(private val dest: AdtDestination, private val pwdOverride: String? = null) {
 
-    private val base: String = dest.url.trimEnd('/') + "/sap/bc/adt"
+    private val base: String = run {
+        var u = dest.url.trim()
+        if (!u.contains("://")) u = "https://$u"   // tolerate scheme-less input
+        if (u.endsWith("/")) u = u.trimEnd('/')
+        u + "/sap/bc/adt"
+    }
 
     private val http: HttpClient = HttpClient.newBuilder()
         .version(HttpClient.Version.HTTP_1_1)
