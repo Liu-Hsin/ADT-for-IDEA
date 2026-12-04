@@ -38,11 +38,19 @@ class AbtRepositoryToolWindowFactory : ToolWindowFactory {
                     val xml = client.packageNodes()
                     root.removeAllChildren()
                     root.add(DefaultMutableTreeNode(dest.name))
-                    root.add(DefaultMutableTreeNode("discovery OK (${xml.length} bytes)"))
                     root.add(DefaultMutableTreeNode("nodestructure OK (${xml.length} bytes) — XML 解析下一步实现"))
                     (tree.model as DefaultTreeModel).reload()
-                } catch (ex: Exception) {
-                    Messages.showErrorDialog(project, ex.message ?: ex.toString(), "ADT4IDEA 连接失败")
+                } catch (ex: Throwable) {
+                    com.intellij.openapi.diagnostic.Logger.getInstance("ADT4IDEA")
+                        .error("refresh failed", ex)
+                    val sw = java.io.StringWriter()
+                    ex.printStackTrace(java.io.PrintWriter(sw))
+                    val msg = buildString {
+                        append(ex.toString())
+                        append("\n\n--- stack (top 12) ---\n")
+                        append(sw.toString().lineSequence().take(12).joinToString("\n"))
+                    }
+                    Messages.showErrorDialog(project, msg, "ADT4IDEA 连接失败")
                 }
             }
         }

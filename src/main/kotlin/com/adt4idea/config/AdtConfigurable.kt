@@ -48,7 +48,7 @@ class AdtConfigurable : Configurable {
         val user = JTextField(20)
         val password = JPasswordField(20)
 
-        val root: JComponent get() = form()
+        val root: JComponent by lazy { form() }
 
         private fun form(): JComponent {
             val p = JPanel()
