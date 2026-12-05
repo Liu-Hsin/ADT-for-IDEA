@@ -130,10 +130,11 @@ class AdtRestClient(private val dest: AdtDestination, private val pwdOverride: S
     fun discovery(): String = get("/discovery")
 
     /** Package node tree: POST /sap/bc/adt/repository/nodestructure (POST required, GET → 405). */
-    fun packageNodes(packageName: String = "\$TMP"): String =
+    fun packageNodes(packageName: String = "\$TMP", parentType: String = "DEVC/K"): String =
         post("/repository/nodestructure",
-            "parent_type=DEVC/K" +
+            "parent_type=" + java.net.URLEncoder.encode(parentType, "UTF-8") +
                     "&parent_name=" + java.net.URLEncoder.encode(packageName, "UTF-8") +
+                    "&parent_tech_name=" + java.net.URLEncoder.encode(packageName, "UTF-8") +
                     "&withShortDescriptions=true")
 
     /** Fetch source of an object, e.g. /oo/classes/ZCL_FOO/source/main */
